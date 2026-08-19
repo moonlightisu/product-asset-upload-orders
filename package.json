@@ -1,0 +1,21 @@
+{
+  "name": "product-asset-upload-orders",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "tsx src/order_asset_service.ts",
+    "demo": "tsx scripts/upload_product_asset.ts",
+    "test": "tsx --test test/order_workflow.test.ts",
+    "check": "npm run build && npm test"
+  },
+  "dependencies": {
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}
