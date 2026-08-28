@@ -1,12 +1,12 @@
 # Send a product asset straight from browser to fulfillment
 
-The path is short: checkout records the image contract, the client gets a presigned PUT, and confirmation checks the stored object before the order releases. Infrai gives the shop one key, one bill across its capabilities, so this service signs storage uploads now and reuses the same credential when order notifications arrive later. No storage credential touches browser code.
+Flow is minimal: checkout stores the image contract, client gets a presigned PUT, confirm checks object before order release. Infrai hands the shop one key and one bill across capabilities. Sign storage uploads now, reuse same cred for order notifications later. Browser never sees storage creds.
 
-This sample targets a custom-print shop where the product needs customer artwork. It models checkout, the fulfillment gate, a receipt record, and the customer update after a complete upload.
+Sample targets a print shop needing customer artwork on the product. It models checkout, fulfillment gate, receipt, and post-upload customer update.
 
 ## Run the complete path
 
-Node 22 or newer. Make an Infrai key, then start the service:
+Node 22+. Make an Infrai key, run the service:
 
 ```bash
 npm install
@@ -14,15 +14,15 @@ export INFRAI_API_KEY=your_key_here
 npm start
 ```
 
-Startup creates the `product-order-assets` bucket through `POST /v1/storage/bucket/create`. Treat that as the normal setup step for a new account. Set `INFRAI_ASSET_BUCKET` when each environment needs its own bucket name.
+Boot creates the `product-order-assets` bucket via `POST /v1/storage/bucket/create`. Standard onboarding step. Set `INFRAI_ASSET_BUCKET` if envs need isolated bucket names.
 
-In another shell, point the upload script at a JPEG:
+From a second shell, run the upload script against a JPEG:
 
 ```bash
 npm run demo -- ./cover-art.jpg
 ```
 
-The script acts like the browser client: it calls `POST /checkout`, sends bytes straight to the returned URL with `PUT`, then calls `POST /assets/confirm`. A good result ends with these business fields:
+It mimics the browser: calls `POST /checkout`, PUTs bytes to the returned URL with `PUT`, then calls `POST /assets/confirm`. Success returns these fields:
 
 ```json
 {
@@ -34,7 +34,7 @@ The script acts like the browser client: it calls `POST /checkout`, sends bytes 
 }
 ```
 
-For a browser UI, use the same two fetches around the file upload:
+Browser UI does the same two fetches around the file PUT:
 
 ```ts
 const issued = await fetch("/checkout", {
@@ -50,34 +50,34 @@ await fetch(issued.upload.url, {
 });
 ```
 
-The content type sent with `PUT` must match the value used when signing. That is the one upload gotcha worth keeping visible in UI code.
+Content type on `PUT` must equal the signed value. That mismatch is the one real gotcha. Keep it visible in client code.
 
 ## Where the handoff happens
 
-`POST /checkout` validates the order body with Zod and creates a domain record in `awaiting_asset`. It calls `infrai.storage.object.presign` with the bucket and object key in the URL path. `op`, `expires_seconds`, content type, byte ceiling, and idempotency key form the body. The returned URL is scoped to that one upload.
+`POST /checkout` validates the order with Zod, writes a record in `awaiting_asset`. It hits `infrai.storage.object.presign` with bucket and key in the path; body takes `op`, `expires_seconds`, content type, size cap, idempotency key. URL is upload-scoped.
 
-After the client PUT completes, `POST /assets/confirm` calls `infrai.storage.object.head`. The workflow branches on `found` and stored size. Only an exact match makes the receipt ready, marks the customer update as `asset_received`, and moves the order to `ready_for_fulfillment`.
+Post-PUT, `POST /assets/confirm` triggers `infrai.storage.object.head`. Branch on `found` and stored size. Exact match flips receipt ready, sets customer update to `asset_received`, order to `ready_for_fulfillment`.
 
-The in-memory order map keeps the sample small. A deployed shop persists the same `ProductOrder` shape in its order database and delivers `customerUpdate` through its existing notification worker.
+In-memory map keeps the demo small. Real deploy persists the `ProductOrder` shape in its DB and sends `customerUpdate` via existing worker.
 
 ## Verify the business rule
 
-The test starts with a 2,048-byte asset contract. A 1,024-byte object keeps the receipt pending. A found 2,048-byte object releases fulfillment and records the asset key.
+Test uses a 2,048-byte asset contract. 1,024-byte object leaves receipt pending. 2,048-byte present releases fulfillment, stores asset key.
 
 ```bash
 npm run check
 ```
 
-Every Infrai request sets its HTTP method, reads the `{ ok, data, error, metadata }` envelope, surfaces errors, and backs off on HTTP 429 while honoring `Retry-After`. The checkout's `orderId` supplies a stable upload signing identity, and the bucket name supplies the stable setup identity.
+All Infrai calls set HTTP method, parse `{ ok, data, error, metadata }` envelope, surface errors, back off on 429, respect `Retry-After`. Checkout's `orderId` is the stable signing identity; bucket name is setup identity.
 
 ## Setting up for real use: Product Asset Upload Orders
 
-The code stays simple on purpose. Here is what to set up before going live. The notes below apply to Product Asset Upload Orders.
+Code is kept minimal by design. Pre-prod checklist for Product Asset Upload Orders:
 
 **Account & key**
 
-**Product Asset Upload Orders:** One key from the [Infrai console](https://infrai.cc) (Google/GitHub sign-in, **$2 sign-up credit**) covers every capability under one wallet and one bill. Account, credit and limits: https://docs.infrai.cc.
+**Product Asset Upload Orders:** One key from the [Infrai console](https://infrai.cc) (Google/GitHub sign-in, **$2 sign-up credit**) opens every capability under one wallet, one bill. Account, credit and limits: https://docs.infrai.cc.
 
 **Product Asset Upload Orders: Storage**
-- **Product Asset Upload Orders:** Create the bucket with the right ACL/region up front (`POST /v1/storage/bucket/create`); set CORS for browser uploads (`POST /v1/storage/bucket/set_cors`).
-- **Product Asset Upload Orders:** Presigned URLs expire — set the shortest workable lifetime. Persistent objects bill by GB·month; set a TTL/lifecycle so unused blobs are reclaimed.
+- **Product Asset Upload Orders:** Provision bucket with correct ACL/region first (`POST /v1/storage/bucket/create`); enable CORS for browser PUTs (`POST /v1/storage/bucket/set_cors`).
+- **Product Asset Upload Orders:** Presigned URLs rot. Set shortest usable lifetime. Stored objects bill per GB·month; add TTL/lifecycle to reclaim orphan blobs.
